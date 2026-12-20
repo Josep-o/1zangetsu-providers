@@ -5,20 +5,20 @@
     {
       "id": "subporno",
       "name": "Subporno",
-      "version": "1.2.0"
+      "version": "1.2.0",
       "type": "movie",
       "lang": "es",
       "file": "providers/subporno.js",
       "nsfw": false
     },
     {
-      "id": "kartoons",
-      "name": "Kartoons",
-      "version": "1.0.7",
-      "type": "anime",
+      "id": "torbox",
+      "name": "TorBox",
+      "version": "1.0.1",
+      "type": "movie",
       "lang": "en",
-      "file": "providers/kartoons.js",
-      "logo": "icons/kartoons.png",
+      "file": "providers/torbox.js",
+      "logo": "icons/torbox.png",
       "nsfw": false
     }
   ]

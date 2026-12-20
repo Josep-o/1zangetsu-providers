@@ -20,6 +20,6 @@
       "file": "providers/torbox.js",
       "logo": "icons/torbox.png",
       "nsfw": false
-    },
+    }
   ]
 }

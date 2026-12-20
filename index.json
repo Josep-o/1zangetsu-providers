@@ -3,6 +3,15 @@
   "description": "Streaming sources for the Zangetsu app. Maintained by Spyou.",
   "sources": [
     {
+      "id": "subporno",
+      "name": "Subporno",
+      "version": "1.0.0",
+      "type": "movie",
+      "lang": "es",
+      "file": "providers/subporno.js",
+      "nsfw": true
+    },
+    {
       "id": "aniembed",
       "name": "AniEmbed",
       "version": "1.0.2",

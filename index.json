@@ -9,7 +9,7 @@
       "type": "movie",
       "lang": "es",
       "file": "providers/subporno.js",
-      "nsfw": false
+      "nsfw": true
     },
     {
       "id": "aniembed",

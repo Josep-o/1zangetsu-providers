@@ -23,7 +23,7 @@ function getInfo() {
     baseUrl: SITE,
     logo: SITE + '/favicon.ico',
     type: 'movie',
-    version: '1.0.1'
+    version: '1.0.2'
   };
 }
 
@@ -447,24 +447,28 @@ function _extractStreamtape(embedUrl) {
 // Motivo del último fallo por embed (se muestra en la etiqueta del servidor).
 var _diag = {};
 
-// DoodStream / playmogo: /pass_md5/<id>/<token> devuelve la base del MP4;
-// se le añaden 10 caracteres aleatorios + ?token=<token>&expiry=<ms>.
+// DoodStream / playmogo — misma lógica que extractors/doodstream.js de la app.
+// La página del embed se pide SIN cabeceras propias: así la petición usa el
+// cliente de la app (con su solver de Cloudflare). Con otro User-Agent la
+// verificación ya resuelta no vale y Dood devuelve el reto.
 function _extractDood(embedUrl) {
-  var url = embedUrl.replace(/\/d\/([\w\-]+)/, '/e/$1');
-  var origin = _origin(url);
-  return _get(url, SITE + '/', 22000).then(function (html) {
-    if (!html) { _diag[embedUrl] = 'sin respuesta'; return []; }
-    if (/Just a moment|cf-chl|cf_chl|challenge-platform/i.test(html)) {
-      _diag[embedUrl] = 'cloudflare'; return [];
+  var embed = embedUrl.replace('/d/', '/e/');
+  return fetch(embed, { timeoutMs: 22000 }).then(function (r) {
+    var body = String(r.body || '');
+    var finalUrl = r.url || embed;
+    var host = _origin(finalUrl);
+    var m = body.match(/\/pass_md5\/[^'"]+/);
+    if (!m) {
+      _diag[embedUrl] = /Just a moment|cf-chl|cf_chl|challenge-platform/i.test(body)
+        ? 'cloudflare' : (body ? 'sin pass_md5 (len ' + body.length + ')' : 'sin respuesta');
+      return [];
     }
-    var pass = (html.match(/\/pass_md5\/[^'"\s<>)]+/) || [])[0];
-    if (!pass) { _diag[embedUrl] = 'sin pass_md5 (len ' + html.length + ')'; return []; }
-    var token = (html.match(/[?&]token=([A-Za-z0-9]+)/) || [])[1] || pass.split('/').pop();
-    return fetch(origin + pass, {
-      headers: { 'User-Agent': UA, 'Referer': url, 'X-Requested-With': 'XMLHttpRequest' },
+    var token = m[0].slice(m[0].lastIndexOf('/') + 1);
+    return fetch(host + m[0], {
+      headers: { 'Referer': finalUrl, 'User-Agent': 'Mozilla/5.0' },
       timeoutMs: 20000
-    }).then(function (r) {
-      var base = String(r.body || '').replace(/^\s+|\s+$/g, '');
+    }).then(function (p) {
+      var base = String(p.body || '').replace(/^\s+|\s+$/g, '');
       if (!/^https?:\/\//i.test(base)) {
         _diag[embedUrl] = 'pass_md5: ' + (base.substring(0, 40).replace(/[<>\n\r]/g, ' ') || 'vacío');
         return [];
@@ -474,7 +478,7 @@ function _extractDood(embedUrl) {
       return [{
         url: base + rnd + '?token=' + token + '&expiry=' + Date.now(),
         label: 'DoodStream', quality: 'auto', container: 'mp4',
-        headers: { 'User-Agent': UA, 'Referer': origin + '/' }
+        headers: { 'Referer': host + '/', 'User-Agent': 'Mozilla/5.0' }
       }];
     });
   }).catch(function (e) {

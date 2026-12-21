@@ -14,7 +14,7 @@
     {
       "id": "pnitosub",
       "name": "PnitoSub",
-      "version": "1.0.0",
+      "version": "1.0.2",
       "type": "movie",
       "lang": "es",
       "file": "providers/pnitosub.js",

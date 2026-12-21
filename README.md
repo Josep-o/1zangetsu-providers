@@ -10,7 +10,7 @@ Zangetsu uses a **manifest** model — one URL gives you the whole repo's worth 
 2. **Settings → Sources → Add repo**
 3. Paste the manifest URL:
    ```
-   https://raw.githubusercontent.com/Spyou/zangetsu-providers/main/index.json
+   https://raw.githubusercontent.com/Josep-o/1zangetsu-providers/main/index.json
    ```
 4. The repo appears with every source listed
 5. Tap **Install** next to the ones you want
@@ -19,22 +19,6 @@ One manifest = many sources. This default repo is added on first launch, so user
 
 > Don't paste the URL of a single `.js` file. That's one source, not a repo. The manifest URL ends in `index.json`.
 
-## Sources
-
-| Source | Type | Notes |
-| --- | --- | --- |
-| AniEmbed | Anime | AniList catalogue with sub and dub streams where available. |
-| HiAnime | Anime | Sub and dub, multiple subtitle languages. |
-| 4K HDHub | Movie / Series | Movies and series up to 2160p / HDR. |
-| UHD Movies | Movie / Series | Movies and series, high-bitrate releases. |
-| HDHub4u | Movie / Series | Movies and series, Bollywood and Hollywood. |
-| VegaMovies | Movie / Series | Bollywood and Hollywood, multi-quality. |
-| BollyFlix | Movie / Series | Bollywood and Hollywood, dual-audio releases. |
-| MoviesDrive | Movie / Series | Movies and series, WEB-DL releases. |
-| MultiMovies | Movie / Series | Streaming (HLS) for movies and series; series availability varies by title. |
-| TorBox | Movie / Series | Debrid via Torrentio discovery + TorBox API. Requires your TorBox API key. Optional: **web streaming (HLS)** for Apple TV (TorBox web-streaming / Pro), Torrentio sort/limit, max candidates, cached-only. |
-
-Availability depends on each site staying up; sources are updated as sites change.
 
 ## The manifest
 

@@ -23,7 +23,7 @@ function getInfo() {
     baseUrl: SITE,
     logo: SITE + '/favicon.ico',
     type: 'movie',
-    version: '1.0.2'
+    version: '1.0.3'
   };
 }
 
@@ -464,23 +464,35 @@ function _extractDood(embedUrl) {
       return [];
     }
     var token = m[0].slice(m[0].lastIndexOf('/') + 1);
-    return fetch(host + m[0], {
-      headers: { 'Referer': finalUrl, 'User-Agent': 'Mozilla/5.0' },
-      timeoutMs: 20000
-    }).then(function (p) {
-      var base = String(p.body || '').replace(/^\s+|\s+$/g, '');
-      if (!/^https?:\/\//i.test(base)) {
-        _diag[embedUrl] = 'pass_md5: ' + (base.substring(0, 40).replace(/[<>\n\r]/g, ' ') || 'vacío');
-        return [];
+    // pass_md5 también pasa por Cloudflare: si va con un User-Agent distinto al
+    // que resolvió la verificación, devuelve el reto (HTML). Se prueba primero
+    // sin User-Agent propio y, solo si falla, con el del extractor de la app.
+    var attempts = [
+      { 'Referer': finalUrl },
+      {},
+      { 'Referer': finalUrl, 'User-Agent': 'Mozilla/5.0' }
+    ];
+    function tryPass(i, lastBody) {
+      if (i >= attempts.length) {
+        var b = String(lastBody || '').replace(/^\s+|\s+$/g, '');
+        _diag[embedUrl] = b.charAt(0) === '<'
+          ? 'pass_md5 devolvió HTML (cloudflare?)'
+          : 'pass_md5: ' + (b.substring(0, 40).replace(/[\n\r]/g, ' ') || 'vacío');
+        return Promise.resolve([]);
       }
-      var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', rnd = '';
-      for (var i = 0; i < 10; i++) rnd += chars.charAt(Math.floor(Math.random() * chars.length));
-      return [{
-        url: base + rnd + '?token=' + token + '&expiry=' + Date.now(),
-        label: 'DoodStream', quality: 'auto', container: 'mp4',
-        headers: { 'Referer': host + '/', 'User-Agent': 'Mozilla/5.0' }
-      }];
-    });
+      return fetch(host + m[0], { headers: attempts[i], timeoutMs: 20000 }).then(function (p) {
+        var base = String(p.body || '').replace(/^\s+|\s+$/g, '');
+        if (!/^https?:\/\//i.test(base)) return tryPass(i + 1, base);
+        var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', rnd = '';
+        for (var k = 0; k < 10; k++) rnd += chars.charAt(Math.floor(Math.random() * chars.length));
+        return [{
+          url: base + rnd + '?token=' + token + '&expiry=' + Date.now(),
+          label: 'DoodStream', quality: 'auto', container: 'mp4',
+          headers: { 'Referer': host + '/', 'User-Agent': 'Mozilla/5.0' }
+        }];
+      }).catch(function () { return tryPass(i + 1, lastBody); });
+    }
+    return tryPass(0, '');
   }).catch(function (e) {
     _diag[embedUrl] = 'error: ' + String((e && e.message) || e).substring(0, 40);
     return [];

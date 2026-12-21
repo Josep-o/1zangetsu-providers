@@ -23,7 +23,7 @@ function getInfo() {
     baseUrl: SITE,
     logo: SITE + '/favicon.ico',
     type: 'movie',
-    version: '1.0.0'
+    version: '1.0.1'
   };
 }
 
@@ -444,21 +444,31 @@ function _extractStreamtape(embedUrl) {
   }).catch(function () { return []; });
 }
 
+// Motivo del último fallo por embed (se muestra en la etiqueta del servidor).
+var _diag = {};
+
 // DoodStream / playmogo: /pass_md5/<id>/<token> devuelve la base del MP4;
 // se le añaden 10 caracteres aleatorios + ?token=<token>&expiry=<ms>.
 function _extractDood(embedUrl) {
   var url = embedUrl.replace(/\/d\/([\w\-]+)/, '/e/$1');
   var origin = _origin(url);
   return _get(url, SITE + '/', 22000).then(function (html) {
-    var pass = (html.match(/\/pass_md5\/[^'"\s<>]+/) || [])[0];
-    if (!pass) return [];
-    var token = pass.split('/').pop();
+    if (!html) { _diag[embedUrl] = 'sin respuesta'; return []; }
+    if (/Just a moment|cf-chl|cf_chl|challenge-platform/i.test(html)) {
+      _diag[embedUrl] = 'cloudflare'; return [];
+    }
+    var pass = (html.match(/\/pass_md5\/[^'"\s<>)]+/) || [])[0];
+    if (!pass) { _diag[embedUrl] = 'sin pass_md5 (len ' + html.length + ')'; return []; }
+    var token = (html.match(/[?&]token=([A-Za-z0-9]+)/) || [])[1] || pass.split('/').pop();
     return fetch(origin + pass, {
-      headers: { 'User-Agent': UA, 'Referer': url },
+      headers: { 'User-Agent': UA, 'Referer': url, 'X-Requested-With': 'XMLHttpRequest' },
       timeoutMs: 20000
     }).then(function (r) {
       var base = String(r.body || '').replace(/^\s+|\s+$/g, '');
-      if (!/^https?:\/\//i.test(base)) return [];
+      if (!/^https?:\/\//i.test(base)) {
+        _diag[embedUrl] = 'pass_md5: ' + (base.substring(0, 40).replace(/[<>\n\r]/g, ' ') || 'vacío');
+        return [];
+      }
       var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', rnd = '';
       for (var i = 0; i < 10; i++) rnd += chars.charAt(Math.floor(Math.random() * chars.length));
       return [{
@@ -467,7 +477,10 @@ function _extractDood(embedUrl) {
         headers: { 'User-Agent': UA, 'Referer': origin + '/' }
       }];
     });
-  }).catch(function () { return []; });
+  }).catch(function (e) {
+    _diag[embedUrl] = 'error: ' + String((e && e.message) || e).substring(0, 40);
+    return [];
+  });
 }
 
 // Último recurso: un m3u8/mp4 suelto en la página del embed.
@@ -515,7 +528,7 @@ function getVideoSources(episodeUrl) {
           if (g.length) return g;
           // Sin enlace directo: se devuelve el embed por si la app sabe abrirlo.
           return [{
-            url: e.url, label: e.name + ' (embed)', quality: 'auto', container: 'embed',
+            url: e.url, label: e.name + ' (embed: ' + (_diag[e.url] || 'sin stream') + ')', quality: 'auto', container: 'embed',
             headers: { 'User-Agent': UA, 'Referer': full }
           }];
         });

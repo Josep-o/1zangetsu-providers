@@ -12,6 +12,15 @@
       "nsfw": false
     },
     {
+      "id": "pnitosub",
+      "name": "PnitoSub",
+      "version": "1.0.0",
+      "type": "movie",
+      "lang": "es",
+      "file": "providers/pnitosub.js",
+      "nsfw": false
+    },
+    {
       "id": "torbox",
       "name": "TorBox",
       "version": "1.0.1",

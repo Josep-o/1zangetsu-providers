@@ -5,7 +5,7 @@
     {
       "id": "subporno",
       "name": "Subporno",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "type": "movie",
       "lang": "es",
       "file": "providers/subporno.js",
@@ -14,7 +14,7 @@
     {
       "id": "pnitosub",
       "name": "PnitoSub",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "type": "movie",
       "lang": "es",
       "file": "providers/pnitosub.js",

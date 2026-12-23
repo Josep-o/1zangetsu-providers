@@ -29,7 +29,7 @@ function getInfo() {
     baseUrl: SITE,
     logo: SITE + '/static/logoweb.png',
     type: 'movie',
-    version: '1.2.0'
+    version: '1.2.1'
   };
 }
 
@@ -312,6 +312,65 @@ function _extractStreamtape(embedUrl) {
   }).catch(function () { return []; });
 }
 
+// Firestream: el embed pide /api/videos/{slug}/cold-restore; si responde con
+// stream listo, usamos esa URL; si no, devolvemos el embed (a menudo no reproduce).
+function _extractFirestream(embedUrl) {
+  return _get(embedUrl, embedUrl).then(function (html) {
+    var slug = ((html.match(/"slug"\s*:\s*"([^"]+)"/) || [])[1]
+      || (embedUrl.match(/\/e\/([A-Za-z0-9]+)/) || [])[1] || '').trim();
+    if (!slug) {
+      return [{ url: embedUrl, label: 'Firestream Embed', quality: 'auto',
+        container: 'embed', headers: { Referer: SITE + '/' } }];
+    }
+    var api = 'https://firestream.to/api/videos/' + encodeURIComponent(slug) + '/cold-restore';
+    function parseStatus(body) {
+      try { return JSON.parse(body || '{}'); } catch (e) { return {}; }
+    }
+    function fromStatus(st) {
+      var url = st.url || st.stream || st.src || (st.sources && st.sources[0] && (st.sources[0].url || st.sources[0].file));
+      if (!url) return null;
+      var hls = /\.m3u8(\?|$)/i.test(url) || st.type === 'hls';
+      return [{
+        url: url,
+        label: hls ? 'Firestream HLS' : 'Firestream',
+        quality: 'auto',
+        container: hls ? 'hls' : 'mp4',
+        headers: { Referer: 'https://firestream.to/', Origin: 'https://firestream.to' }
+      }];
+    }
+    return _get(api, embedUrl).then(function (body) {
+      var st = parseStatus(body);
+      var ready = fromStatus(st);
+      if (ready) return ready;
+      // Intentar POST por si el GET solo encola.
+      return fetch(api, {
+        method: 'POST',
+        headers: {
+          'User-Agent': UA,
+          'Referer': embedUrl,
+          'Accept': 'application/json'
+        }
+      }).then(function (r) { return r.body || ''; })
+        .then(function (body2) {
+          var ready2 = fromStatus(parseStatus(body2));
+          if (ready2) return ready2;
+          return [{ url: embedUrl, label: 'Firestream Embed', quality: 'auto',
+            container: 'embed', headers: { Referer: SITE + '/' } }];
+        })
+        .catch(function () {
+          return [{ url: embedUrl, label: 'Firestream Embed', quality: 'auto',
+            container: 'embed', headers: { Referer: SITE + '/' } }];
+        });
+    }).catch(function () {
+      return [{ url: embedUrl, label: 'Firestream Embed', quality: 'auto',
+        container: 'embed', headers: { Referer: SITE + '/' } }];
+    });
+  }).catch(function () {
+    return [{ url: embedUrl, label: 'Firestream Embed', quality: 'auto',
+      container: 'embed', headers: { Referer: SITE + '/' } }];
+  });
+}
+
 function getVideoSources(episodeUrl) {
   var slug = String(episodeUrl || '')
     .replace(/^subporno:\/\//, '')
@@ -323,10 +382,17 @@ function getVideoSources(episodeUrl) {
     if (!html || html.length < 400) return _get(SITE + '/vip/' + slug);
     return html;
   }).then(function (html) {
-    var embeds = [];
-    var re = /data-embed-url="(https?:\/\/[^"]+)"[^>]*(?:data-provider-label="([^"]*)")?/gi;
+    var embeds = [], seen = {};
+    // data-embed-url y data-provider-label pueden ir en cualquier orden.
+    var re = /<[^>]+data-embed-url="(https?:\/\/[^"]+)"[^>]*>/gi;
     var m;
-    while ((m = re.exec(html)) !== null) embeds.push({ url: m[1], label: m[2] || '' });
+    while ((m = re.exec(html)) !== null) {
+      var tag = m[0], url = m[1];
+      if (seen[url]) continue;
+      seen[url] = 1;
+      var label = ((tag.match(/data-provider-label="([^"]*)"/i) || [])[1] || '').trim();
+      embeds.push({ url: url, label: label });
+    }
     if (!embeds.length) {
       var emb = (html.match(/"embedUrl"\s*:\s*"(https?:\/\/[^"]+)"/) || [])[1];
       if (emb) embeds.push({ url: emb, label: '' });
@@ -337,8 +403,10 @@ function getVideoSources(episodeUrl) {
       var u = e.url.toLowerCase();
       if (/voe\.sx|donaldlineelse|charlestoughrace|tubeless|yip\.su/i.test(u)) return _extractVoe(e.url);
       if (/streamtape|strtape|streamta\./i.test(u)) return _extractStreamtape(e.url);
+      if (/firestream\.to/i.test(u)) return _extractFirestream(e.url);
+      var name = e.label ? e.label : 'Embed';
       return Promise.resolve([{
-        url: e.url, label: 'Subporno ' + (e.label || 'Embed'), quality: 'auto',
+        url: e.url, label: 'Subporno ' + name, quality: 'auto',
         container: 'embed', headers: { Referer: SITE + '/' }
       }]);
     })).then(function (lists) {

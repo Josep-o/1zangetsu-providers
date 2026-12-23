@@ -23,7 +23,7 @@ function getInfo() {
     baseUrl: SITE,
     logo: SITE + '/favicon.ico',
     type: 'movie',
-    version: '1.0.3'
+    version: '1.0.4'
   };
 }
 
@@ -277,16 +277,43 @@ function _cover(html) {
 }
 
 function _description(html) {
+  // 1) Preferir meta description / og:description (limpia y corta).
+  var og = (html.match(/property="og:description"\s+content="([^"]+)"/i)
+    || html.match(/content="([^"]+)"\s+property="og:description"/i)
+    || html.match(/name="description"\s+content="([^"]+)"/i)
+    || html.match(/content="([^"]+)"\s+name="description"/i) || [])[1];
+  og = og ? _text(og) : '';
+  if (og.length > 30 && !/^PnitoSub/i.test(og) && !/Men[uú] de navegaci/i.test(og)) {
+    return og;
+  }
+
+  // 2) Quitar scripts/estilos y menús; buscar el párrafo real del post.
+  var clean = String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<nav[\s\S]*?<\/nav>/gi, ' ')
+    .replace(/<header[\s\S]*?<\/header>/gi, ' ')
+    .replace(/<footer[\s\S]*?<\/footer>/gi, ' ');
+
+  // Preferir el widget de texto del post (Elementor) si existe.
+  var region = (clean.match(/elementor-widget-theme-post-content[\s\S]{0,8000}/i)
+    || clean.match(/elementor-widget-text-editor[\s\S]{0,8000}/i)
+    || clean.match(/entry-content[\s\S]{0,8000}/i)
+    || [null, clean])[0] || clean;
+
+  var NOISE = /Men[uú] de navegaci|Paginas Amigas|PornDude|Videos al Azar|Estudios Porno|bloqueador|Saltar al contenido|Buscar\.\.\.|header-menu|btn-video|@media|!important|innerHTML|AdProvider|BOTONES|REPRODUCTOR/i;
   var best = '', re = /<p[^>]*>([\s\S]*?)<\/p>/gi, m;
-  while ((m = re.exec(html)) !== null) {
+  while ((m = re.exec(region)) !== null) {
     var t = _text(m[1]);
-    if (t.length < 80 || /^actriz\s*:/i.test(t) || t.indexOf('bloqueador') >= 0) continue;
-    if (t.length > best.length) best = t;
+    if (t.length < 40 || t.length > 600) continue;
+    if (/^actriz\s*:/i.test(t) || NOISE.test(t)) continue;
+    // Preferir texto narrativo (frases) frente a listas de categorías.
+    var score = t.length;
+    if (/[.!?¡¿]/.test(t)) score += 80;
+    if (score > (best ? best.length + ( /[.!?¡¿]/.test(best) ? 80 : 0) : 0)) best = t;
   }
   if (best) return best;
-  var og = (html.match(/property="og:description"\s+content="([^"]+)"/i)
-    || html.match(/name="description"\s+content="([^"]+)"/i) || [])[1];
-  return og && og.length > 20 && !/^PnitoSub/i.test(og) ? _text(og) : '';
+  return og.length > 20 ? og : '';
 }
 
 var GENRE_SLUGS = {

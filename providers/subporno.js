@@ -29,7 +29,7 @@ function getInfo() {
     baseUrl: SITE,
     logo: SITE + '/static/logoweb.png',
     type: 'movie',
-    version: '1.2.1'
+    version: '1.2.2'
   };
 }
 
@@ -312,63 +312,118 @@ function _extractStreamtape(embedUrl) {
   }).catch(function () { return []; });
 }
 
-// Firestream: el embed pide /api/videos/{slug}/cold-restore; si responde con
-// stream listo, usamos esa URL; si no, devolvemos el embed (a menudo no reproduce).
+// ── Firestream ──────────────────────────────────────────────────────────────
+// No hay documentación pública, así que se prueban varias vías en orden:
+//   1) un m3u8/mp4 suelto en el HTML del embed
+//   2) rutas /api/ que aparezcan en el propio HTML
+//   3) rutas habituales: /api/videos/{slug}[/cold-restore|/stream|/playlist|/sources]
+// Si todo falla, se devuelve el embed con el motivo en la etiqueta.
+function _fsOrigin(u) {
+  return (String(u || '').match(/^(https?:\/\/[^\/]+)/i) || [])[1] || 'https://firestream.to';
+}
+
+function _fsFindMedia(text) {
+  var t = String(text || '').replace(/\\\//g, '/').replace(/\\u0026/g, '&').replace(/&amp;/g, '&');
+  var m = t.match(/https?:\/\/[^\s"'<>\\]+\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?/i);
+  return m ? m[0] : null;
+}
+
+// Recorre un JSON buscando cualquier valor que sea un .m3u8/.mp4 (absoluto o relativo).
+function _fsWalk(o, depth) {
+  if (o === null || o === undefined || depth > 6) return null;
+  if (typeof o === 'string') {
+    return /\.(?:m3u8|mp4)(?:\?|$)/i.test(o) && /^(?:https?:)?\/\/|^\//.test(o) ? o : null;
+  }
+  if (typeof o !== 'object') return null;
+  var keys = Object.keys(o), r;
+  for (var i = 0; i < keys.length; i++) {
+    r = _fsWalk(o[keys[i]], depth + 1);
+    if (r) return r;
+  }
+  return null;
+}
+
+function _fsAbs(u, origin) {
+  u = String(u || '').replace(/\\\//g, '/');
+  if (u.indexOf('//') === 0) return 'https:' + u;
+  if (u.charAt(0) === '/') return origin + u;
+  return u;
+}
+
 function _extractFirestream(embedUrl) {
-  return _get(embedUrl, embedUrl).then(function (html) {
+  var origin = _fsOrigin(embedUrl);
+  var trace = [];
+
+  function embedFallback() {
+    var why = trace.join('; ');
+    if (why.length > 110) why = why.substring(0, 110);
+    return [{ url: embedUrl, label: 'Firestream Embed' + (why ? ' [' + why + ']' : ''),
+      quality: 'auto', container: 'embed', headers: { Referer: SITE + '/' } }];
+  }
+  function stream(u) {
+    u = _fsAbs(u, origin);
+    var hls = /\.m3u8(\?|$)/i.test(u);
+    return [{ url: u, label: hls ? 'Firestream HLS' : 'Firestream', quality: 'auto',
+      container: hls ? 'hls' : 'mp4',
+      headers: { 'User-Agent': UA, 'Referer': origin + '/', 'Origin': origin } }];
+  }
+
+  return _get(embedUrl, SITE + '/').then(function (html) {
+    trace.push('página ' + html.length);
+    var direct = _fsFindMedia(html);
+    if (direct) return stream(direct);
+
     var slug = ((html.match(/"slug"\s*:\s*"([^"]+)"/) || [])[1]
-      || (embedUrl.match(/\/e\/([A-Za-z0-9]+)/) || [])[1] || '').trim();
-    if (!slug) {
-      return [{ url: embedUrl, label: 'Firestream Embed', quality: 'auto',
-        container: 'embed', headers: { Referer: SITE + '/' } }];
+      || (embedUrl.match(/\/(?:e|embed|v|d)\/([A-Za-z0-9_\-]+)/) || [])[1]
+      || (embedUrl.match(/\/([A-Za-z0-9_\-]+)\/?(?:\?.*)?$/) || [])[1] || '').trim();
+    if (!slug) { trace.push('sin slug'); return embedFallback(); }
+
+    // Candidatos: primero lo que el propio HTML menciona, luego los habituales.
+    var cands = [], seen = {};
+    function add(p) { if (p && !seen[p]) { seen[p] = 1; cands.push(p); } }
+    var re = /["'`](\/api\/[A-Za-z0-9_\-\/\.]+)["'`]/g, m;
+    while ((m = re.exec(html)) !== null) {
+      var p = m[1].replace(/\/$/, '');
+      add(/\/$/.test(m[1]) || /\/(videos?|files?|sources?)$/.test(p) ? p + '/' + slug : p);
     }
-    var api = 'https://firestream.to/api/videos/' + encodeURIComponent(slug) + '/cold-restore';
-    function parseStatus(body) {
-      try { return JSON.parse(body || '{}'); } catch (e) { return {}; }
-    }
-    function fromStatus(st) {
-      var url = st.url || st.stream || st.src || (st.sources && st.sources[0] && (st.sources[0].url || st.sources[0].file));
-      if (!url) return null;
-      var hls = /\.m3u8(\?|$)/i.test(url) || st.type === 'hls';
-      return [{
-        url: url,
-        label: hls ? 'Firestream HLS' : 'Firestream',
-        quality: 'auto',
-        container: hls ? 'hls' : 'mp4',
-        headers: { Referer: 'https://firestream.to/', Origin: 'https://firestream.to' }
-      }];
-    }
-    return _get(api, embedUrl).then(function (body) {
-      var st = parseStatus(body);
-      var ready = fromStatus(st);
-      if (ready) return ready;
-      // Intentar POST por si el GET solo encola.
-      return fetch(api, {
+    var base = '/api/videos/' + encodeURIComponent(slug);
+    add(base); add(base + '/cold-restore'); add(base + '/stream');
+    add(base + '/playlist'); add(base + '/sources');
+    cands = cands.slice(0, 9);
+
+    function tryPost(path) {
+      return fetch(origin + path, {
         method: 'POST',
-        headers: {
-          'User-Agent': UA,
-          'Referer': embedUrl,
-          'Accept': 'application/json'
+        headers: { 'User-Agent': UA, 'Referer': embedUrl, 'Accept': 'application/json' }
+      }).then(function (r) { return r.body || ''; }).catch(function () { return ''; });
+    }
+
+    function next(i) {
+      if (i >= cands.length) return Promise.resolve(embedFallback());
+      var path = cands[i];
+      return _get(origin + path, embedUrl).then(function (body) {
+        var st = null;
+        try { st = JSON.parse(body || 'null'); } catch (e) { /* no era JSON */ }
+        var found = _fsWalk(st, 0) || _fsFindMedia(body);
+        if (found) return stream(found);
+        trace.push(path.replace('/api/videos/', '…/').substring(0, 28) + ' ' +
+          (String(body || '').replace(/\s+/g, ' ').substring(0, 22) || 'vacío'));
+        // Algunos endpoints solo encolan con POST.
+        if (/cold-restore|restore|queue/.test(path)) {
+          return tryPost(path).then(function (b2) {
+            var st2 = null;
+            try { st2 = JSON.parse(b2 || 'null'); } catch (e) { /* ignorar */ }
+            var f2 = _fsWalk(st2, 0) || _fsFindMedia(b2);
+            if (f2) return stream(f2);
+            trace.push('POST ' + (String(b2 || '').replace(/\s+/g, ' ').substring(0, 22) || 'vacío'));
+            return next(i + 1);
+          });
         }
-      }).then(function (r) { return r.body || ''; })
-        .then(function (body2) {
-          var ready2 = fromStatus(parseStatus(body2));
-          if (ready2) return ready2;
-          return [{ url: embedUrl, label: 'Firestream Embed', quality: 'auto',
-            container: 'embed', headers: { Referer: SITE + '/' } }];
-        })
-        .catch(function () {
-          return [{ url: embedUrl, label: 'Firestream Embed', quality: 'auto',
-            container: 'embed', headers: { Referer: SITE + '/' } }];
-        });
-    }).catch(function () {
-      return [{ url: embedUrl, label: 'Firestream Embed', quality: 'auto',
-        container: 'embed', headers: { Referer: SITE + '/' } }];
-    });
-  }).catch(function () {
-    return [{ url: embedUrl, label: 'Firestream Embed', quality: 'auto',
-      container: 'embed', headers: { Referer: SITE + '/' } }];
-  });
+        return next(i + 1);
+      }).catch(function () { return next(i + 1); });
+    }
+    return next(0);
+  }).catch(function () { trace.push('error'); return embedFallback(); });
 }
 
 function getVideoSources(episodeUrl) {

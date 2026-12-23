@@ -12,6 +12,15 @@
       "nsfw": false
     },
     {
+      "id": "pornosubtitula2",
+      "name": "PornoSubtitula2",
+      "version": "1.0.0",
+      "type": "movie",
+      "lang": "es",
+      "file": "providers/pornosubtitula2.js",
+      "nsfw": false
+    },
+    {
       "id": "pnitosub",
       "name": "PnitoSub",
       "version": "1.0.4",

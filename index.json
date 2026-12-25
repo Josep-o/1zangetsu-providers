@@ -12,6 +12,15 @@
       "nsfw": false
     },
     {
+      "id": "pornolargo",
+      "name": "PornoLargo",
+      "version": "1.0.0",
+      "type": "movie",
+      "lang": "es",
+      "file": "providers/pornolargo.js",
+      "nsfw": true
+    },
+    {
       "id": "pornosubtitula2",
       "name": "PornoSubtitula2",
       "version": "1.0.1",

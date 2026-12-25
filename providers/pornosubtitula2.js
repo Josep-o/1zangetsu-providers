@@ -1,6 +1,6 @@
 // PornoSubtitula2 — https://pornosubtitula2.com/
 // Videos porno subtitulados al español. Fuentes: Voe + Vidara (espejos).
-// v1.0.0
+// v1.0.1 — más tarjetas en home, Vidara más fiable
 
 var SOURCE_ID = (typeof __SOURCE_ID !== 'undefined' && __SOURCE_ID)
   ? String(__SOURCE_ID) : 'pornosubtitula2';
@@ -29,7 +29,7 @@ function getInfo() {
     baseUrl: SITE,
     logo: SITE + '/wp-content/uploads/2023/05/cropped-Logo-192x192.avif',
     type: 'movie',
-    version: '1.0.0'
+    version: '1.0.1'
   };
 }
 
@@ -46,17 +46,19 @@ function _get(url, ref) {
 }
 
 function _postJson(url, body, origin, ref) {
-  return fetch(url, {
+  var opts = {
     method: 'POST',
     headers: {
       'User-Agent': UA,
       'Content-Type': 'application/json',
       'Accept': 'application/json',
       'Origin': origin || SITE,
-      'Referer': ref || origin || SITE + '/'
+      'Referer': ref || (origin ? origin + '/' : SITE + '/')
     },
     body: typeof body === 'string' ? body : JSON.stringify(body || {})
-  }).then(function (r) { return r.body || ''; })
+  };
+  return fetch(url, opts)
+    .then(function (r) { return r.body || ''; })
     .catch(function () { return ''; });
 }
 
@@ -134,22 +136,24 @@ function _b64decode(str) {
   } catch (e) { return ''; }
 }
 
-// ── Cards ───────────────────────────────────────────────────────────────────
+// ── Cards (split por class="thumb" — más fiable) ────────────────────────────
 
 function _cards(html) {
   var out = [], seen = {};
-  var re = /<a\s+class="thumb"\s+href="(https:\/\/pornosubtitula2\.com\/[^"]+\/)"\s*>([\s\S]*?)<\/a>/gi;
-  var m;
-  while ((m = re.exec(html)) !== null) {
-    var href = m[1];
-    var inner = m[2] || '';
+  var parts = String(html || '').split(/class="thumb"/i);
+  for (var i = 1; i < parts.length; i++) {
+    var chunk = parts[i].slice(0, 2500);
+    var href = (chunk.match(/href="(https:\/\/pornosubtitula2\.com\/[^"]+)"/i) || [])[1];
+    if (!href) continue;
+    if (href.charAt(href.length - 1) !== '/') href += '/';
     if (seen[href]) continue;
+
     var slug = (href.match(/pornosubtitula2\.com\/([a-z0-9-]+)\//i) || [])[1] || '';
-    if (!slug || /^(page|vip|tags|tag|categoria|m|wp-json)/i.test(slug)) continue;
+    if (!slug || /^(page|vip|tags|tag|categoria|m|wp-json|feed|comments)/i.test(slug)) continue;
     seen[href] = 1;
 
-    var cover = (inner.match(/(?:src|data-src)="(https:\/\/pornosubtitula2\.com\/wp-content\/uploads\/[^"]+)"/i) || [])[1];
-    var srcset = (inner.match(/srcset="([^"]+)"/i) || [])[1];
+    var cover = (chunk.match(/(?:src|data-src)="(https:\/\/pornosubtitula2\.com\/wp-content\/uploads\/[^"]+)"/i) || [])[1];
+    var srcset = (chunk.match(/srcset="([^"]+)"/i) || [])[1];
     if (srcset) {
       var best = null, sm;
       var sre = /(https:\/\/[^\s]+)\s+(\d+)w/g;
@@ -160,7 +164,7 @@ function _cards(html) {
       if (best && /wp-content\/uploads/i.test(best.u)) cover = best.u;
     }
 
-    var title = _cleanTitle((inner.match(/alt="([^"]+)"/i) || [])[1] || '');
+    var title = _cleanTitle((chunk.match(/alt="([^"]+)"/i) || [])[1] || '');
     if (!title) {
       title = slug.replace(/-/g, ' ');
       title = title.charAt(0).toUpperCase() + title.slice(1);
@@ -253,7 +257,6 @@ function getDetail(url) {
       || (html.match(/name="description"\s+content="([^"]+)"/i) || [])[1]
       || ''
     );
-    // Evitar basura de menús / CSS largos
     if (desc.length > 1200) desc = desc.slice(0, 1200) + '…';
     if (/Men[uú] de navegaci|Elementor|wp-content\/themes/i.test(desc)) desc = '';
 
@@ -364,10 +367,10 @@ function _extractVidara(embedUrl) {
     origins.push(o);
   }
   if (embedHost) push('https://' + embedHost);
+  push('https://ogbnequ.store');
   push('https://vidara.to');
   push('https://vidara.so');
   push('https://vabiou.com');
-  push('https://ogbnequ.store');
 
   var payload = JSON.stringify({
     filecode: code,
@@ -380,7 +383,7 @@ function _extractVidara(embedUrl) {
     var origin = origins[idx];
     return _postJson(origin + '/api/stream', payload, origin, origin + '/e/' + code)
       .then(function (body) {
-        if (!body) return tryOne(idx + 1);
+        if (!body || body.length < 20) return tryOne(idx + 1);
         var stream = null;
         try {
           var data = JSON.parse(body);
@@ -412,11 +415,11 @@ function _parsePlayerData(html) {
   var out = [], seen = {};
   function add(url, name) {
     if (!url || typeof url !== 'string') return;
-    url = url.replace(/\\\//g, '/');
+    url = String(url).replace(/\\\//g, '/');
     if (!/^https?:\/\//i.test(url)) return;
     var h = _host(url);
     if (/peeplayer|peestream/i.test(h) || name === 'peestream') return;
-    if (/pornosubtitula2|subtitula2/i.test(h)) return;
+    if (/pornosubtitula2|subtitula2/i.test(h) && name !== 'voe') return;
     if (seen[url]) return;
     seen[url] = 1;
     out.push({ url: url, name: name || h });
@@ -427,10 +430,14 @@ function _parsePlayerData(html) {
   while ((m = re.exec(html)) !== null) {
     var name = m[1];
     var blob = m[2] || '';
-    var src = (blob.match(/[Ss][Rr][Cc]=\\?"(https:\\\/\\\/[^\\"]+)\\?"/) || [])[1]
-      || (blob.match(/[Ss][Rr][Cc]="(https:\/\/[^"]+)"/) || [])[1]
-      || (blob.match(/[Ss][Rr][Cc]='(https:\/\/[^']+)'/) || [])[1];
-    if (src) add(src.replace(/\\\//g, '/'), name);
+    var src = (blob.match(/SRC=\\?"(https:[^"\\]+(?:\\\/[^"\\]+)*)\\?"/i) || [])[1]
+      || (blob.match(/src=\\?'(https:[^'\\]+(?:\\\/[^'\\]+)*)\\?'/i) || [])[1]
+      || (blob.match(/SRC="(https:\/\/[^"]+)"/i) || [])[1]
+      || (blob.match(/src='(https:\/\/[^']+)'/i) || [])[1];
+    if (src) {
+      src = src.replace(/\\\//g, '/');
+      add(src, name);
+    }
   }
 
   var voeRe = /https:\\\/\\\/voe\.sx\\\/e\\\/([a-z0-9]+)|https:\/\/voe\.sx\/e\/([a-z0-9]+)/gi;
@@ -448,10 +455,9 @@ function _parsePlayerData(html) {
     }
   }
 
-  var emb = html.match(/embedUrl"\s*:\s*"(https:\/\/[^"]+)"/gi) || [];
-  for (var i = 0; i < emb.length; i++) {
-    var u = (emb[i].match(/"(https:\/\/[^"]+)"/) || [])[1];
-    if (!u) continue;
+  var embRe = /"embedUrl"\s*:\s*"(https:\/\/[^"]+)"/gi;
+  while ((m = embRe.exec(html)) !== null) {
+    var u = m[1];
     var h = _host(u);
     if (/voe/i.test(h)) add(u, 'voe');
     else if (/vidara|vabiou|ogbnequ/i.test(h)) add(u, 'vidara');
@@ -501,7 +507,6 @@ function getVideoSources(episodeUrl) {
           out.push(item);
         }
       }
-      // Preferir Vidara, luego Voe
       out.sort(function (a, b) {
         function sc(x) {
           var l = String(x.label || '').toLowerCase();
